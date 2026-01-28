@@ -19,7 +19,7 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { Download, Image as ImageIcon, Loader2, X, Upload, FileImage, FileText, RotateCw, Settings } from "lucide-react";
+import { Download, Image as ImageIcon, Loader2, X, Upload, FileImage, FileText, RotateCw, Settings, ArrowUpDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -190,6 +190,23 @@ export default function Home() {
         ? { ...img, rotation: ((img.rotation || 0) + 90) % 360 }
         : img
     ));
+  };
+
+  const autoSortImages = () => {
+    if (images.length < 2) {
+      toast.info("Need at least 2 images to sort.");
+      return;
+    }
+
+    const sortedImages = [...images].sort((a, b) => 
+      a.file.name.localeCompare(b.file.name, undefined, { 
+        numeric: true,
+        sensitivity: 'base'
+      })
+    );
+
+    setImages(sortedImages);
+    toast.success("Images sorted by filename automatically.");
   };
 
   const getPageDimensions = () => {
@@ -367,9 +384,13 @@ export default function Home() {
                   <span>{(totalSize / 1024 / 1024).toFixed(2)} MB total</span>
                 </div>
               </div>
-              <div className="flex gap-2">
+              <div className="flex gap-2 flex-wrap">
                 <Button variant="outline" size="sm" onClick={clearAll}>
                   Clear All
+                </Button>
+                <Button variant="outline" size="sm" onClick={autoSortImages} className="gap-2">
+                  <ArrowUpDown className="h-4 w-4" />
+                  Auto Sort
                 </Button>
                 <Button
                   onClick={generatePDF}
