@@ -19,11 +19,15 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { Download, Image as ImageIcon, Loader2, X, Upload, FileImage, FileText } from "lucide-react";
+import { Download, Image as ImageIcon, Loader2, X, Upload, FileImage, FileText, RotateCw, Settings } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Slider } from "@/components/ui/slider";
+import { Separator } from "@/components/ui/separator";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { toast } from "sonner";
 import jsPDF from "jspdf";
 
@@ -31,9 +35,17 @@ interface ImageFile {
   id: string;
   file: File;
   preview: string;
+  rotation?: number;
 }
 
-function SortableImage({ image, onRemove }: { image: ImageFile; onRemove: (id: string) => void }) {
+type PageSize = "a4" | "letter" | "legal";
+type PageOrientation = "portrait" | "landscape";
+
+function SortableImage({ image, onRemove, onRotate }: { 
+  image: ImageFile; 
+  onRemove: (id: string) => void;
+  onRotate: (id: string) => void;
+}) {
   const {
     attributes,
     listeners,
@@ -58,7 +70,8 @@ function SortableImage({ image, onRemove }: { image: ImageFile; onRemove: (id: s
           <img
             src={image.preview}
             alt={image.file.name}
-            className="w-full h-full object-contain"
+            className="w-full h-full object-contain transition-transform"
+            style={{ transform: `rotate(${image.rotation || 0}deg)` }}
             {...attributes}
             {...listeners}
           />
@@ -72,6 +85,17 @@ function SortableImage({ image, onRemove }: { image: ImageFile; onRemove: (id: s
             }}
           >
             <X className="h-4 w-4" />
+          </Button>
+          <Button
+            variant="secondary"
+            size="icon"
+            className="absolute bottom-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity h-8 w-8"
+            onClick={(e) => {
+              e.stopPropagation();
+              onRotate(image.id);
+            }}
+          >
+            <RotateCw className="h-4 w-4" />
           </Button>
         </div>
         <div className="p-3">
@@ -91,6 +115,13 @@ export default function Home() {
   const [images, setImages] = useState<ImageFile[]>([]);
   const [isGenerating, setIsGenerating] = useState(false);
   const [fileName, setFileName] = useState("");
+  
+  // PDF Settings
+  const [pageSize, setPageSize] = useState<PageSize>("a4");
+  const [orientation, setOrientation] = useState<PageOrientation>("portrait");
+  const [quality, setQuality] = useState([95]);
+  const [margin, setMargin] = useState([0]);
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
   const sensors = useSensors(
     useSensor(PointerSensor),
@@ -112,6 +143,7 @@ export default function Home() {
       id: Math.random().toString(36).substr(2, 9),
       file,
       preview: URL.createObjectURL(file),
+      rotation: 0,
     }));
 
     setImages(prev => [...prev, ...newImages]);
@@ -152,6 +184,29 @@ export default function Home() {
     toast.info("Image removed from list.");
   };
 
+  const rotateImage = (id: string) => {
+    setImages(prev => prev.map(img => 
+      img.id === id 
+        ? { ...img, rotation: ((img.rotation || 0) + 90) % 360 }
+        : img
+    ));
+  };
+
+  const getPageDimensions = () => {
+    const sizes = {
+      a4: { width: 210, height: 297 },
+      letter: { width: 216, height: 279 },
+      legal: { width: 216, height: 356 },
+    };
+
+    const size = sizes[pageSize];
+    
+    if (orientation === "landscape") {
+      return { width: size.height, height: size.width };
+    }
+    return size;
+  };
+
   const generatePDF = async () => {
     if (images.length === 0) {
       toast.error("Please add at least one image.");
@@ -161,9 +216,15 @@ export default function Home() {
     setIsGenerating(true);
 
     try {
-      const pdf = new jsPDF("p", "mm", "a4");
-      const pageWidth = 210;
-      const pageHeight = 297;
+      const { width: pageWidth, height: pageHeight } = getPageDimensions();
+      const marginValue = margin[0];
+      
+      // jsPDF expects format and orientation separately
+      const pdf = new jsPDF({
+        orientation,
+        unit: "mm",
+        format: pageSize,
+      });
 
       for (let i = 0; i < images.length; i++) {
         if (i > 0) {
@@ -171,29 +232,30 @@ export default function Home() {
         }
 
         const image = images[i];
-        const imgData = await loadImage(image.preview);
+        const imgData = await loadImage(image.preview, image.rotation || 0);
+
+        const availableWidth = pageWidth - (2 * marginValue);
+        const availableHeight = pageHeight - (2 * marginValue);
 
         const imgRatio = imgData.width / imgData.height;
-        const pageRatio = pageWidth / pageHeight;
+        const pageRatio = availableWidth / availableHeight;
 
         let finalWidth, finalHeight, x, y;
 
         if (imgRatio > pageRatio) {
-          finalWidth = pageWidth;
-          finalHeight = pageWidth / imgRatio;
-          x = 0;
-          y = (pageHeight - finalHeight) / 2;
+          finalWidth = availableWidth;
+          finalHeight = availableWidth / imgRatio;
         } else {
-          finalHeight = pageHeight;
-          finalWidth = pageHeight * imgRatio;
-          x = (pageWidth - finalWidth) / 2;
-          y = 0;
+          finalHeight = availableHeight;
+          finalWidth = availableHeight * imgRatio;
         }
+
+        x = marginValue + (availableWidth - finalWidth) / 2;
+        y = marginValue + (availableHeight - finalHeight) / 2;
 
         pdf.addImage(imgData.dataUrl, "JPEG", x, y, finalWidth, finalHeight);
       }
 
-      // Use the input filename or default to "image2pdf"
       const outputFileName = fileName.trim() || "image2pdf";
       pdf.save(`${outputFileName}.pdf`);
       toast.success("PDF generated and downloaded successfully!");
@@ -205,20 +267,28 @@ export default function Home() {
     }
   };
 
-  const loadImage = (src: string): Promise<{ dataUrl: string; width: number; height: number }> => {
+  const loadImage = (src: string, rotation: number): Promise<{ dataUrl: string; width: number; height: number }> => {
     return new Promise((resolve, reject) => {
       const img = new Image();
       img.onload = () => {
         const canvas = document.createElement("canvas");
-        canvas.width = img.width;
-        canvas.height = img.height;
+        
+        // Swap dimensions if rotated 90 or 270 degrees
+        const isRotated = rotation === 90 || rotation === 270;
+        canvas.width = isRotated ? img.height : img.width;
+        canvas.height = isRotated ? img.width : img.height;
+        
         const ctx = canvas.getContext("2d");
         if (ctx) {
-          ctx.drawImage(img, 0, 0);
+          // Rotate canvas context
+          ctx.translate(canvas.width / 2, canvas.height / 2);
+          ctx.rotate((rotation * Math.PI) / 180);
+          ctx.drawImage(img, -img.width / 2, -img.height / 2);
+          
           resolve({
-            dataUrl: canvas.toDataURL("image/jpeg", 0.95),
-            width: img.width,
-            height: img.height,
+            dataUrl: canvas.toDataURL("image/jpeg", quality[0] / 100),
+            width: canvas.width,
+            height: canvas.height,
           });
         } else {
           reject(new Error("Failed to get canvas context"));
@@ -322,25 +392,110 @@ export default function Home() {
               </div>
             </div>
 
-            {/* Filename Input */}
-            <div className="mb-6 p-4 bg-card rounded-xl border">
-              <div className="flex items-center gap-2 mb-3">
-                <FileText className="h-5 w-5 text-primary" />
-                <Label htmlFor="filename" className="text-sm font-semibold">
-                  Output File Name
-                </Label>
+            {/* Filename Input & Settings */}
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
+              {/* Filename */}
+              <div className="lg:col-span-1 p-4 bg-card rounded-xl border">
+                <div className="flex items-center gap-2 mb-3">
+                  <FileText className="h-5 w-5 text-primary" />
+                  <Label htmlFor="filename" className="text-sm font-semibold">
+                    Output File Name
+                  </Label>
+                </div>
+                <Input
+                  id="filename"
+                  type="text"
+                  placeholder="Enter filename (default: image2pdf)"
+                  value={fileName}
+                  onChange={(e) => setFileName(e.target.value)}
+                  className="max-w-md"
+                />
+                <p className="text-xs text-muted-foreground mt-2">
+                  Leave empty to use default filename "image2pdf.pdf"
+                </p>
               </div>
-              <Input
-                id="filename"
-                type="text"
-                placeholder="Enter filename (default: image2pdf)"
-                value={fileName}
-                onChange={(e) => setFileName(e.target.value)}
-                className="max-w-md"
-              />
-              <p className="text-xs text-muted-foreground mt-2">
-                Leave empty to use default filename "image2pdf.pdf"
-              </p>
+
+              {/* PDF Settings */}
+              <div className="lg:col-span-2 p-4 bg-card rounded-xl border">
+                <Collapsible open={settingsOpen} onOpenChange={setSettingsOpen}>
+                  <CollapsibleTrigger asChild>
+                    <Button variant="ghost" className="w-full justify-between px-0">
+                      <div className="flex items-center gap-2">
+                        <Settings className="h-5 w-5 text-primary" />
+                        <span className="font-semibold">PDF Settings</span>
+                      </div>
+                      <span className="text-xs text-muted-foreground">
+                        {settingsOpen ? "Hide" : "Show"}
+                      </span>
+                    </Button>
+                  </CollapsibleTrigger>
+                  <CollapsibleContent className="mt-4 space-y-4">
+                    <Separator />
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                      {/* Page Size */}
+                      <div className="space-y-2">
+                        <Label className="text-sm font-medium">Page Size</Label>
+                        <Select value={pageSize} onValueChange={(value: PageSize) => setPageSize(value)}>
+                          <SelectTrigger>
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="a4">A4 (210 x 297 mm)</SelectItem>
+                            <SelectItem value="letter">Letter (216 x 279 mm)</SelectItem>
+                            <SelectItem value="legal">Legal (216 x 356 mm)</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+
+                      {/* Orientation */}
+                      <div className="space-y-2">
+                        <Label className="text-sm font-medium">Orientation</Label>
+                        <Select value={orientation} onValueChange={(value: PageOrientation) => setOrientation(value)}>
+                          <SelectTrigger>
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="portrait">Portrait</SelectItem>
+                            <SelectItem value="landscape">Landscape</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+
+                      {/* Quality */}
+                      <div className="space-y-2">
+                        <div className="flex justify-between">
+                          <Label className="text-sm font-medium">Image Quality</Label>
+                          <span className="text-sm text-muted-foreground">{quality[0]}%</span>
+                        </div>
+                        <Slider
+                          value={quality}
+                          onValueChange={setQuality}
+                          min={10}
+                          max={100}
+                          step={5}
+                          className="w-full"
+                        />
+                      </div>
+
+                      {/* Margin */}
+                      <div className="space-y-2">
+                        <div className="flex justify-between">
+                          <Label className="text-sm font-medium">Page Margin</Label>
+                          <span className="text-sm text-muted-foreground">{margin[0]} mm</span>
+                        </div>
+                        <Slider
+                          value={margin}
+                          onValueChange={setMargin}
+                          min={0}
+                          max={20}
+                          step={1}
+                          className="w-full"
+                        />
+                      </div>
+                    </div>
+                  </CollapsibleContent>
+                </Collapsible>
+              </div>
             </div>
 
             {/* Sortable Image List */}
@@ -348,7 +503,12 @@ export default function Home() {
               <SortableContext items={images.map(img => img.id)} strategy={verticalListSortingStrategy}>
                 <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
                   {images.map((image) => (
-                    <SortableImage key={image.id} image={image} onRemove={removeImage} />
+                    <SortableImage 
+                      key={image.id} 
+                      image={image} 
+                      onRemove={removeImage}
+                      onRotate={rotateImage}
+                    />
                   ))}
                 </div>
               </SortableContext>
