@@ -19,9 +19,11 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { Download, Image as ImageIcon, Loader2, X, Upload, FileImage } from "lucide-react";
+import { Download, Image as ImageIcon, Loader2, X, Upload, FileImage, FileText } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
 import jsPDF from "jspdf";
 
@@ -88,6 +90,7 @@ function SortableImage({ image, onRemove }: { image: ImageFile; onRemove: (id: s
 export default function Home() {
   const [images, setImages] = useState<ImageFile[]>([]);
   const [isGenerating, setIsGenerating] = useState(false);
+  const [fileName, setFileName] = useState("");
 
   const sensors = useSensors(
     useSensor(PointerSensor),
@@ -190,7 +193,9 @@ export default function Home() {
         pdf.addImage(imgData.dataUrl, "JPEG", x, y, finalWidth, finalHeight);
       }
 
-      pdf.save("images-to-pdf.pdf");
+      // Use the input filename or default to "image2pdf"
+      const outputFileName = fileName.trim() || "image2pdf";
+      pdf.save(`${outputFileName}.pdf`);
       toast.success("PDF generated and downloaded successfully!");
     } catch (error) {
       console.error("Error generating PDF:", error);
@@ -315,6 +320,27 @@ export default function Home() {
                   )}
                 </Button>
               </div>
+            </div>
+
+            {/* Filename Input */}
+            <div className="mb-6 p-4 bg-card rounded-xl border">
+              <div className="flex items-center gap-2 mb-3">
+                <FileText className="h-5 w-5 text-primary" />
+                <Label htmlFor="filename" className="text-sm font-semibold">
+                  Output File Name
+                </Label>
+              </div>
+              <Input
+                id="filename"
+                type="text"
+                placeholder="Enter filename (default: image2pdf)"
+                value={fileName}
+                onChange={(e) => setFileName(e.target.value)}
+                className="max-w-md"
+              />
+              <p className="text-xs text-muted-foreground mt-2">
+                Leave empty to use default filename "image2pdf.pdf"
+              </p>
             </div>
 
             {/* Sortable Image List */}
